@@ -3,150 +3,175 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Escondidas de fruta — prueba de la manzana</title>
+<title>Escondidas de fruta — versión por posición (WebXR)</title>
 <style>
   :root { --r: 150px; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #05070a; color: #f3efe6; font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; overflow: hidden; touch-action: none; }
-  #stage { position: fixed; inset: 0; }
-  #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: radial-gradient(circle at 50% 40%, #1b2430, #05070a); }
-  #gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+  #overlay { position: fixed; inset: 0; z-index: 1; }
   #fog { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s;
     background: radial-gradient(circle at 50% 50%, rgba(8,12,18,0) 0, rgba(8,12,18,0) calc(var(--r) * .72), rgba(8,12,18,.95) var(--r)); }
   #fog.on { opacity: 1; }
-  #cross { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid #ffffffaa; border-radius: 50%; pointer-events: none; display: none; }
-  #cross::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #fff; border-radius: 50%; }
-  .panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; align-items: center; text-align: center; background: linear-gradient(transparent, #05070acc 35%); z-index: 5; }
+  .panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 18px calc(22px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; align-items: center; text-align: center; background: linear-gradient(transparent, #05070add 30%); z-index: 5; }
   .panel.center { top: 0; justify-content: center; background: #05070aeb; }
   h1 { margin: 0; font-size: 26px; letter-spacing: .02em; }
-  p { margin: 0; font-size: 14px; line-height: 1.45; color: #d9d3c4; max-width: 34ch; }
+  p { margin: 0; font-size: 14px; line-height: 1.45; color: #d9d3c4; max-width: 36ch; white-space: pre-line; }
   .small { font-size: 12px; color: #9c9684; }
-  button { font: inherit; font-weight: 700; font-size: 17px; padding: 15px 28px; border: 0; border-radius: 999px; background: #ff3d7f; color: #fff; letter-spacing: .04em; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button { font: inherit; font-weight: 700; font-size: 16px; padding: 14px 24px; border: 0; border-radius: 999px; background: #ff3d7f; color: #fff; letter-spacing: .04em; }
   button.alt { background: #2a313c; }
+  button.mini { font-size: 12px; padding: 8px 14px; }
+  button:disabled { opacity: .4; }
   button:active { transform: scale(.97); }
-  #grab { display: none; position: absolute; left: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; font-size: 20px; padding: 18px 34px; background: #f0b429; color: #1a1300; }
-  #hint { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; text-align: center; font-size: 12px; color: #ffffff88; z-index: 4; pointer-events: none; }
+  #picker { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .fruit { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 26px; padding: 8px 10px; border-radius: 14px; background: #1b2029; min-width: 62px; border: 2px solid transparent; }
+  .fruit small { font-size: 10px; letter-spacing: 0; color: #cfc9b8; font-weight: 500; }
+  .fruit.sel { border-color: #f0b429; background: #2a2412; }
+  #grab { display: none; position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; font-size: 20px; padding: 18px 34px; background: #f0b429; color: #1a1300; }
+  #hud { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; z-index: 6; font-size: 13px; color: #ffffffcc; }
+  #hint { position: absolute; top: calc(52px + env(safe-area-inset-top)); left: 0; right: 0; text-align: center; font-size: 12px; color: #ffffff88; z-index: 4; pointer-events: none; }
+  #toast { position: absolute; top: 28%; left: 50%; transform: translateX(-50%); z-index: 7; background: #05070ae6; border: 2px solid #f0b429; padding: 14px 20px; border-radius: 16px; font-size: 18px; font-weight: 700; text-align: center; display: none; max-width: 88%; }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
-<div id="stage">
-  <video id="cam" playsinline muted autoplay></video>
-  <canvas id="gl"></canvas>
+<div id="overlay">
   <div id="fog"></div>
-  <div id="cross"></div>
+  <div id="hud" class="hidden"><span id="hudInfo"></span><button id="finish" class="mini alt">TERMINAR</button></div>
   <div id="hint"></div>
+  <div id="toast"></div>
   <button id="grab">AGARRAR</button>
-</div>
 
-<div id="intro" class="panel center">
-  <h1>🍎 Escondidas de fruta</h1>
-  <p>Prueba de la manzana. Uno esconde una manzana en el aire, otro la busca con una linterna entre la niebla. La manzana madura mientras tanto, y después se pudre.</p>
-  <p class="small">Dos personas, un celular, sin moverse de lugar entre esconder y buscar. Necesita cámara y sensores de movimiento.</p>
-  <button id="start">EMPEZAR</button>
-</div>
+  <div id="intro" class="panel center">
+    <h1>🍎🍌🍒 Escondidas de fruta</h1>
+    <p>Uno esconde frutas en el lugar de verdad: debajo de la cama, arriba del placard, detrás de la puerta. Otro las busca con una linterna entre la niebla. Las frutas maduran y se pudren mientras tanto.</p>
+    <p class="small">Necesita Chrome en Android con AR (WebXR) y HTTPS. Una pieza con luz y espacio para caminar.</p>
+    <p class="small" id="support"></p>
+    <button id="start">ENTRAR EN AR</button>
+  </div>
 
-<div id="hide" class="panel hidden">
-  <p>Apuntá a donde querés esconder la manzana (detrás de la puerta, arriba del placard...) y tocá.</p>
-  <button id="doHide">ESCONDER</button>
-</div>
+  <div id="hide" class="panel hidden">
+    <div id="picker"></div>
+    <p id="hideInfo"></p>
+    <div class="row">
+      <button id="doHide">ESCONDER</button>
+      <button id="doDone" class="alt">LISTO</button>
+    </div>
+  </div>
 
-<div id="hand" class="panel center hidden">
-  <h1>Escondida 🤫</h1>
-  <p>Pasale el celular a quien busca. Que se pare donde estabas vos, sin dar vueltas.</p>
-  <button id="doSeek">LISTO, A BUSCAR</button>
-</div>
+  <div id="hand" class="panel center hidden">
+    <h1>Escondidas 🤫</h1>
+    <p id="handText"></p>
+    <button id="doSeek">LISTO, A BUSCAR</button>
+  </div>
 
-<div id="result" class="panel center hidden">
-  <h1 id="rTitle"></h1>
-  <p id="rText"></p>
-  <p class="small" id="rTimes"></p>
-  <button id="again" class="alt">OTRA VEZ</button>
+  <div id="result" class="panel center hidden">
+    <h1 id="rTitle"></h1>
+    <p id="rText"></p>
+    <div class="row">
+      <button id="again" class="alt">OTRA RONDA</button>
+      <button id="exit" class="alt">SALIR</button>
+    </div>
+  </div>
 </div>
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 const $ = id => document.getElementById(id);
-const DEG = Math.PI / 180;
-// Vida de la manzana en segundos. Para probar rápido: ?vida=60
+// Vida base en segundos (cada fruta la multiplica). Probar rápido: ?vida=60
 const LIFE = Math.max(10, Number(new URLSearchParams(location.search).get('vida')) || 300);
-const DIST = 2.0;
+const MAX_FRUITS = 6;
 
-/* ---------- Escena ---------- */
-const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), alpha: true, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setClearColor(0x000000, 0);
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 50);
-scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-const sun = new THREE.DirectionalLight(0xffffff, 1.3);
-sun.position.set(1, 2, 1.5);
-scene.add(sun);
+/* ---------- Frutas ---------- */
+const mat = () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+const stemMat = () => new THREE.MeshStandardMaterial({ color: 0x4a3320, roughness: 0.8 });
+const leafMat = () => new THREE.MeshStandardMaterial({ color: 0x3f8f2a, roughness: 0.7 });
 
-function makeApple() {
-  const g = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x6bbf3a, roughness: 0.45 });
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 32, 24), bodyMat);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.06, 8), new THREE.MeshStandardMaterial({ color: 0x4a3320 }));
-  stem.position.y = 0.14;
-  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), new THREE.MeshStandardMaterial({ color: 0x3f8f2a }));
-  leaf.scale.set(1, 0.15, 0.5);
-  leaf.position.set(0.04, 0.15, 0);
-  leaf.rotation.z = 0.4;
-  g.add(body, stem, leaf);
-  const flies = [];
-  for (let i = 0; i < 7; i++) {
-    const f = new THREE.Mesh(new THREE.SphereGeometry(0.01, 6, 6), new THREE.MeshBasicMaterial({ color: 0x0a0a0a }));
-    f.visible = false;
-    f.userData = { a: Math.random() * 6.28, s: 2 + Math.random() * 3, r: 0.2 + Math.random() * 0.12, h: (Math.random() - 0.4) * 0.2 };
-    g.add(f);
-    flies.push(f);
+function buildApple() {
+  const g = new THREE.Group(), m = mat();
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.08, 24, 18), m); b.scale.set(1, 0.9, 1);
+  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.035, 8), stemMat()); s.position.y = 0.08;
+  const l = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), leafMat()); l.scale.set(1, 0.15, 0.5); l.position.set(0.025, 0.09, 0); l.rotation.z = 0.4;
+  g.add(b, s, l); return { g, mats: [m] };
+}
+function buildCherry() {
+  const g = new THREE.Group(), m = mat();
+  for (const sx of [-1, 1]) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), m); b.position.set(sx * 0.04, 0, 0);
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.1, 6), stemMat()); s.position.set(sx * 0.022, 0.05, 0); s.rotation.z = -sx * 0.4;
+    g.add(b, s);
   }
-  return { g, body, bodyMat, flies };
+  return { g, mats: [m] };
 }
-const apple = makeApple();
-apple.g.visible = false;
-scene.add(apple.g);
+function buildPear() {
+  const g = new THREE.Group(), m = mat();
+  const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.07, 22, 16), m);
+  const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), m); b2.position.y = 0.085;
+  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.04, 8), stemMat()); s.position.y = 0.14;
+  g.add(b1, b2, s); return { g, mats: [m] };
+}
+function buildBanana() {
+  const g = new THREE.Group(), m = mat();
+  const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-0.13, 0.02, 0), new THREE.Vector3(-0.05, -0.03, 0), new THREE.Vector3(0.05, -0.03, 0), new THREE.Vector3(0.13, 0.02, 0)]);
+  const t = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.024, 10), m);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), stemMat()); tip.position.set(0.13, 0.02, 0);
+  g.add(t, tip); return { g, mats: [m] };
+}
+function buildMelon() {
+  const g = new THREE.Group(), m = mat();
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.16, 28, 20), m); b.scale.set(1.25, 1, 1);
+  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.01, 0.04, 8), stemMat()); s.position.y = 0.16;
+  g.add(b, s); return { g, mats: [m] };
+}
+const FRUITS = {
+  cereza:  { emoji: '🍒', name: 'Cereza',  r: 0.05, life: 0.6, mult: 5, pal: [0x9ccf4a, 0xc1121f, 0x3a1a14], build: buildCherry },
+  banana:  { emoji: '🍌', name: 'Banana',  r: 0.06, life: 0.8, mult: 3, pal: [0x9bc34a, 0xf2d12e, 0x4a3318], build: buildBanana },
+  manzana: { emoji: '🍎', name: 'Manzana', r: 0.08, life: 1.0, mult: 2, pal: [0x6bbf3a, 0xd7263d, 0x4a2d1a], build: buildApple },
+  pera:    { emoji: '🍐', name: 'Pera',    r: 0.08, life: 1.0, mult: 2, pal: [0xa8c94a, 0xe3d04a, 0x5a3d1e], build: buildPear },
+  sandia:  { emoji: '🍉', name: 'Sandía',  r: 0.16, life: 1.6, mult: 1, pal: [0x7fbf5f, 0x2f8f3f, 0x4a4a2a], build: buildMelon }
+};
+const palCache = {};
+const palColors = d => palCache[d.name] || (palCache[d.name] = d.pal.map(c => new THREE.Color(c)));
+function ripeColor(d, t, out) {
+  const p = palColors(d);
+  if (t < 0.4) out.lerpColors(p[0], p[1], t / 0.4);
+  else out.lerpColors(p[1], p[2], Math.min(1, (t - 0.4) / 0.6));
+  return out;
+}
+function stageOf(t) {
+  if (t < 0.15) return { name: 'Verde', base: 1, txt: 'dura como piedra' };
+  if (t < 0.55) return { name: 'En su punto', base: 3, txt: 'mordida perfecta' };
+  if (t < 0.8) return { name: 'Pasadita', base: 2, txt: 'se salva' };
+  return { name: 'Podrida', base: 0, txt: 'ganaron las moscas' };
+}
 
-const cGreen = new THREE.Color(0x6bbf3a), cRed = new THREE.Color(0xd7263d), cBrown = new THREE.Color(0x4a2d1a);
-function ripeness(t) { // t: 0..1+ de la vida
-  const c = new THREE.Color();
-  if (t < 0.4) c.lerpColors(cGreen, cRed, t / 0.4);
-  else c.lerpColors(cRed, cBrown, Math.min(1, (t - 0.4) / 0.6));
-  return c;
-}
+/* ---------- Escena y XR ---------- */
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera();
+scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 2, 1.5); scene.add(sun);
 
-/* ---------- Orientación ---------- */
-let sensor = false, yaw = 0, pitch = 0;
-let a = 0, b = 0, gm = 0;
-const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion();
-const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
-function applySensor(q) {
-  const o = (screen.orientation && screen.orientation.angle != null ? screen.orientation.angle : (window.orientation || 0)) * DEG;
-  euler.set(b * DEG, a * DEG, -gm * DEG, 'YXZ');
-  q.setFromEuler(euler);
-  q.multiply(q1);
-  q.multiply(q0.setFromAxisAngle(zee, -o));
-}
-function onOri(e) {
-  if (e.alpha == null) return;
-  sensor = true; a = e.alpha; b = e.beta; gm = e.gamma;
-}
-// Arrastrar para mirar si no hay sensores (probar en compu)
-let drag = null;
-$('stage').addEventListener('pointerdown', e => { if (!sensor) drag = { x: e.clientX, y: e.clientY }; });
-addEventListener('pointerup', () => { drag = null; });
-addEventListener('pointermove', e => {
-  if (!drag || sensor) return;
-  yaw -= (e.clientX - drag.x) * 0.005;
-  pitch = Math.max(-1.4, Math.min(1.4, pitch - (e.clientY - drag.y) * 0.005));
-  drag = { x: e.clientX, y: e.clientY };
-});
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.07, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
+
+let xrSession = null, hitSource = null, tracking = false;
+const vm = new THREE.Matrix4(), pm = new THREE.Matrix4();
+const camPos = new THREE.Vector3(), camQuat = new THREE.Quaternion();
+const hitPos = new THREE.Vector3(), hitNormal = new THREE.Vector3(0, 1, 0);
+let hitOK = false;
+const tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), tmpC = new THREE.Color();
 
 /* ---------- Audio (moscas) ---------- */
 let actx = null, buzz = null;
 function startAudio() {
+  if (actx) { actx.resume && actx.resume(); return; }
   try {
     actx = new (window.AudioContext || window.webkitAudioContext)();
     const o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 170;
@@ -158,128 +183,230 @@ function startAudio() {
     lfo.connect(lg); lg.connect(am.gain);
     o.connect(am); am.connect(filt); filt.connect(buzz); buzz.connect(actx.destination);
     o.start(); lfo.start();
-  } catch (e) { actx = null; }
+  } catch (e) { actx = null; buzz = null; }
 }
 
-/* ---------- Cámara y permisos ---------- */
-async function startCamera() {
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-    $('cam').srcObject = s;
-    await $('cam').play().catch(() => {});
-  } catch (e) { $('hint').textContent = 'Sin cámara: se juega igual sobre fondo oscuro.'; }
-}
-async function startSensors() {
-  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-    try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
-  }
-  addEventListener('deviceorientation', onOri, true);
-}
-
-/* ---------- Juego ---------- */
-let phase = 'intro', tHidden = 0, tSeek = 0, inHole = false;
+/* ---------- Estado del juego ---------- */
+let phase = 'intro', sel = 'manzana', tSeek = 0, grabTarget = null;
+let fruits = [], caught = [];
 const show = id => $(id).classList.remove('hidden');
 const hideEl = id => $(id).classList.add('hidden');
 
 function setPhase(p) {
   phase = p;
-  ['intro', 'hide', 'hand', 'result'].forEach(hideEl);
+  ['intro', 'hide', 'hand', 'result', 'hud'].forEach(hideEl);
   $('fog').classList.toggle('on', p === 'seek');
-  $('cross').style.display = p === 'hide' ? 'block' : 'none';
   $('grab').style.display = 'none';
   $('hint').textContent = '';
   if (p === 'intro') show('intro');
-  if (p === 'hide') { show('hide'); apple.g.visible = false; }
-  if (p === 'hand') show('hand');
-  if (p === 'seek') { tSeek = performance.now(); apple.g.visible = true; $('hint').textContent = 'La linterna es lo único que ves. Movete despacio.'; }
+  if (p === 'hide') { show('hide'); refreshHide(); $('hint').textContent = 'Caminá, apuntá a una superficie y tocá ESCONDER.'; }
+  if (p === 'hand') {
+    show('hand');
+    $('handText').textContent = fruits.length + ' frutas escondidas.\nPasale el celular a quien busca. Puede caminar por todo el lugar, pero que no tape la cámara ni cierre la app.';
+  }
+  if (p === 'seek') { show('hud'); tSeek = performance.now(); $('hint').textContent = 'La linterna es lo único que ves. Si hay moscas, escuchá.'; }
   if (p === 'result') show('result');
 }
 
-$('start').onclick = async () => {
-  startAudio();
-  await startSensors();
-  await startCamera();
-  setPhase('hide');
-};
-$('doHide').onclick = () => {
-  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
-  apple.g.position.copy(dir.multiplyScalar(DIST));
-  tHidden = performance.now();
-  setPhase('hand');
-};
-$('doSeek').onclick = () => setPhase('seek');
-$('again').onclick = () => setPhase('hide');
-$('grab').onclick = () => {
-  const age = (performance.now() - tHidden) / 1000;
-  const t = age / LIFE;
-  const found = (performance.now() - tSeek) / 1000;
-  let title, text, pts;
-  if (t < 0.15) { title = 'Verde 🍏'; text = 'La encontraste, pero está dura como piedra. Llegaste temprano.'; pts = 1; }
-  else if (t < 0.55) { title = 'En su punto 🍎'; text = 'Mordida perfecta. Esto es lo que se busca.'; pts = 3; }
-  else if (t < 0.8) { title = 'Pasadita 🟤'; text = 'Se salva, pero con golpes.'; pts = 2; }
-  else { title = 'Podrida 🪰'; text = 'Te ganaron las moscas. Llegaste tarde.'; pts = 0; }
-  $('rTitle').textContent = title + ' · ' + pts + ' pts';
-  $('rText').textContent = text;
-  $('rTimes').textContent = 'Buscaste ' + Math.round(found) + ' s · la manzana llevaba ' + Math.round(age) + ' s escondida (vida total ' + LIFE + ' s)';
+function refreshHide() {
+  document.querySelectorAll('.fruit').forEach(b => b.classList.toggle('sel', b.dataset.k === sel));
+  $('hideInfo').textContent = 'Escondidas: ' + fruits.length + ' / ' + MAX_FRUITS + (hitOK ? '' : '  ·  (sin superficie: va a 1,2 m adelante)');
+  $('doHide').disabled = fruits.length >= MAX_FRUITS;
+  $('doDone').disabled = fruits.length < 1;
+}
+
+const picker = $('picker');
+for (const [k, d] of Object.entries(FRUITS)) {
+  const b = document.createElement('button');
+  b.className = 'fruit'; b.dataset.k = k;
+  b.innerHTML = d.emoji + '<small>' + d.name + ' ×' + d.mult + '</small>';
+  b.onclick = () => { sel = k; refreshHide(); };
+  picker.appendChild(b);
+}
+
+function placeFruit() {
+  if (fruits.length >= MAX_FRUITS) return;
+  const def = FRUITS[sel];
+  let pos;
+  if (hitOK) pos = hitPos.clone().addScaledVector(hitNormal, def.r * 0.9);
+  else { fwd.set(0, 0, -1).applyQuaternion(camQuat); pos = camPos.clone().addScaledVector(fwd, 1.2); }
+  const built = def.build();
+  built.g.position.copy(pos);
+  const flies = [];
+  const orbit = def.r * 1.5 + 0.05;
+  for (let i = 0; i < 6; i++) {
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), new THREE.MeshBasicMaterial({ color: 0x0a0a0a }));
+    f.visible = false;
+    f.userData = { a: Math.random() * 6.28, s: 2 + Math.random() * 3, r: orbit * (0.8 + Math.random() * 0.4), h: (Math.random() - 0.3) * orbit };
+    built.g.add(f); flies.push(f);
+  }
+  scene.add(built.g);
+  const now = performance.now();
+  fruits.push({ key: sel, def, g: built.g, mats: built.mats, flies, pos, born: now, showUntil: now + 900, caught: false });
+  refreshHide();
+}
+
+function clearFruits() { fruits.forEach(f => scene.remove(f.g)); fruits = []; caught = []; }
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, 2200);
+}
+
+function collect(f) {
+  const now = performance.now();
+  const life = LIFE * f.def.life;
+  const t = (now - f.born) / 1000 / life;
+  const st = stageOf(t);
+  const pts = st.base * f.def.mult;
+  f.caught = true; scene.remove(f.g);
+  caught.push({ f, t, st, pts, secs: (now - tSeek) / 1000 });
+  toast(f.def.emoji + ' ' + st.name + ' · +' + pts + ' pts\n' + st.txt);
+  if (fruits.every(x => x.caught)) finish();
+}
+
+function finish() {
+  const total = caught.reduce((s, c) => s + c.pts, 0);
+  const secs = Math.round((performance.now() - tSeek) / 1000);
+  const lines = caught.map(c => c.f.def.emoji + ' ' + c.st.name + ' → ' + c.pts + ' pts');
+  const left = fruits.filter(f => !f.caught);
+  if (left.length) lines.push('\nSin encontrar: ' + left.map(f => f.def.emoji).join(' '));
+  $('rTitle').textContent = total + ' puntos';
+  $('rText').textContent = lines.join('\n') + '\n\nTiempo: ' + secs + ' s';
   setPhase('result');
-};
+}
+
+$('start').onclick = enter;
+$('doHide').onclick = placeFruit;
+$('doDone').onclick = () => setPhase('hand');
+$('doSeek').onclick = () => setPhase('seek');
+$('finish').onclick = finish;
+$('again').onclick = () => { clearFruits(); setPhase('hide'); };
+$('exit').onclick = () => { if (xrSession) xrSession.end(); };
+$('grab').onclick = () => { if (grabTarget && !grabTarget.caught) collect(grabTarget); };
+
+/* ---------- Entrar / salir de AR ---------- */
+async function enter() {
+  startAudio();
+  try {
+    const session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['local', 'dom-overlay'],
+      optionalFeatures: ['hit-test'],
+      domOverlay: { root: $('overlay') }
+    });
+    session.addEventListener('end', onEnd);
+    await renderer.xr.setSession(session);
+    xrSession = session;
+    try {
+      const vs = await session.requestReferenceSpace('viewer');
+      hitSource = await session.requestHitTestSource({ space: vs });
+    } catch (e) { hitSource = null; }
+    clearFruits();
+    setPhase('hide');
+  } catch (e) {
+    $('support').textContent = 'No se pudo iniciar AR: ' + (e && e.message ? e.message : e);
+  }
+}
+function onEnd() {
+  xrSession = null; hitSource = null; tracking = false; reticle.visible = false;
+  clearFruits();
+  setPhase('intro');
+}
+(async () => {
+  let ok = false;
+  try { ok = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) {}
+  if (!ok) {
+    $('support').textContent = 'Este navegador no soporta AR (WebXR). En iPhone no anda: usá Chrome en Android.';
+    $('start').disabled = true;
+  }
+})();
 
 /* ---------- Loop ---------- */
 function resize() {
-  const w = innerWidth, h = innerHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  const r = Math.min(w, h) * 0.3;
-  document.documentElement.style.setProperty('--r', r + 'px');
+  const base = Math.min(innerWidth, innerHeight) * 0.3;
+  document.documentElement.style.setProperty('--r', base + 'px');
 }
-addEventListener('resize', resize);
-resize();
+addEventListener('resize', resize); resize();
 
-const clock = new THREE.Clock();
-const tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
-function loop() {
-  requestAnimationFrame(loop);
-  const dt = clock.getDelta(), now = performance.now();
-  if (sensor) applySensor(camera.quaternion);
-  else { euler.set(pitch, yaw, 0, 'YXZ'); camera.quaternion.setFromEuler(euler); }
+function updatePose(frame) {
+  const ref = renderer.xr.getReferenceSpace();
+  const pose = ref && frame.getViewerPose(ref);
+  if (!pose || !pose.views.length) { tracking = false; return null; }
+  tracking = true;
+  const v = pose.views[0];
+  vm.fromArray(v.transform.inverse.matrix);
+  pm.fromArray(v.projectionMatrix);
+  const p = pose.transform.position, o = pose.transform.orientation;
+  camPos.set(p.x, p.y, p.z); camQuat.set(o.x, o.y, o.z, o.w);
+  return ref;
+}
+function updateHit(frame, ref) {
+  reticle.visible = false; hitOK = false;
+  if (!hitSource || phase !== 'hide' || !ref) return;
+  const res = frame.getHitTestResults(hitSource);
+  if (!res.length) return;
+  const hp = res[0].getPose(ref);
+  if (!hp) return;
+  reticle.visible = true;
+  reticle.matrix.fromArray(hp.transform.matrix);
+  hitPos.setFromMatrixPosition(reticle.matrix);
+  hitNormal.set(0, 1, 0).transformDirection(reticle.matrix);
+  hitOK = true;
+}
 
-  if (phase === 'hand' || phase === 'seek') {
-    const age = (now - tHidden) / 1000, t = age / LIFE;
-    apple.bodyMat.color.copy(ripeness(t));
-    apple.body.scale.set(1, 0.92 - Math.min(0.2, t * 0.2), 1);
-    apple.g.rotation.y += dt * 0.6;
-    apple.flies.forEach(f => {
-      f.visible = t > 0.85;
-      const d = f.userData; d.a += dt * d.s;
-      f.position.set(Math.cos(d.a) * d.r, d.h + Math.sin(d.a * 1.7) * 0.03, Math.sin(d.a) * d.r);
+let last = performance.now(), lastHideInfo = false;
+renderer.setAnimationLoop((time, frame) => {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (frame) {
+    const ref = updatePose(frame);
+    updateHit(frame, ref);
+  }
+  if (phase === 'hide' && hitOK !== lastHideInfo) { lastHideInfo = hitOK; refreshHide(); }
+
+  for (const f of fruits) {
+    if (f.caught) continue;
+    const t = (now - f.born) / 1000 / (LIFE * f.def.life);
+    f.mats.forEach(m => m.color.copy(ripeColor(f.def, t, tmpC)));
+    f.g.rotation.y += dt * 0.5;
+    f.flies.forEach(fl => {
+      fl.visible = t > 0.85;
+      const d = fl.userData; d.a += dt * d.s;
+      fl.position.set(Math.cos(d.a) * d.r, d.h + Math.sin(d.a * 1.7) * 0.02, Math.sin(d.a) * d.r);
     });
+    f.g.visible = phase === 'seek' || phase === 'result' || (phase === 'hide' && now < f.showUntil);
   }
 
+  let buzzLevel = 0;
   if (phase === 'seek') {
-    // Parpadeo de linterna
     const base = Math.min(innerWidth, innerHeight) * 0.3;
     document.documentElement.style.setProperty('--r', (base * (1 + 0.025 * Math.sin(now * 0.011) + 0.015 * Math.sin(now * 0.037))) + 'px');
-    // ¿Está la manzana dentro del círculo limpio?
-    tmp.copy(apple.g.position).project(camera);
-    const px = tmp.x * innerWidth / 2, py = tmp.y * innerHeight / 2;
-    inHole = tmp.z < 1 && Math.hypot(px, py) < base * 0.68;
-    $('grab').style.display = inHole ? 'block' : 'none';
-    // Zumbido: más fuerte cuanto más cerca apuntás, solo si ya hay moscas
-    if (buzz) {
-      const t = (now - tHidden) / 1000 / LIFE;
-      fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      const ang = Math.acos(Math.max(-1, Math.min(1, fwd.dot(tmp.copy(apple.g.position).normalize())))) / DEG;
-      const prox = Math.max(0, 1 - ang / 70);
-      const mix = Math.min(1, Math.max(0, (t - 0.7) / 0.2));
-      buzz.gain.setTargetAtTime(0.28 * prox * prox * mix, actx.currentTime, 0.08);
+    grabTarget = null; let best = 1e9;
+    for (const f of fruits) {
+      if (f.caught) continue;
+      const t = (now - f.born) / 1000 / (LIFE * f.def.life);
+      const d = camPos.distanceTo(f.pos);
+      if (t > 0.7) {
+        const mix = Math.min(1, (t - 0.7) / 0.2), prox = Math.max(0, 1 - d / 4);
+        buzzLevel = Math.max(buzzLevel, mix * prox * prox);
+      }
+      if (!tracking) continue;
+      tmp.copy(f.pos).applyMatrix4(vm);
+      if (tmp.z >= 0) continue;
+      tmp.applyMatrix4(pm);
+      const px = tmp.x * innerWidth / 2, py = tmp.y * innerHeight / 2;
+      if (Math.hypot(px, py) < base * 0.68 && d < 3 && d < best) { best = d; grabTarget = f; }
     }
-  } else if (buzz) {
-    buzz.gain.setTargetAtTime(0, actx.currentTime, 0.1);
+    $('grab').style.display = grabTarget ? 'block' : 'none';
+    if (grabTarget) $('grab').textContent = 'AGARRAR ' + grabTarget.def.emoji;
+    const left = fruits.filter(f => !f.caught).length;
+    $('hudInfo').textContent = 'Quedan ' + left + ' · ' + caught.reduce((s, c) => s + c.pts, 0) + ' pts' + (tracking ? '' : ' · perdí el rastreo, mové el celular');
+  } else {
+    $('grab').style.display = 'none';
   }
+  if (buzz && actx) buzz.gain.setTargetAtTime(0.3 * buzzLevel, actx.currentTime, 0.08);
+
   renderer.render(scene, camera);
-}
-loop();
+});
 </script>
 </body>
 </html>
